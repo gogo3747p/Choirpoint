@@ -333,6 +333,9 @@ button.seat{cursor:pointer}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(min-width:900px){.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.kid .nm{font-size:1.25rem}.kid{min-height:88px}}
 </style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
 </head>
 <body>
 <header class="top"><div class="top-in">
@@ -432,14 +435,15 @@ function normalize(s){
 
 /* ---------- 儲存：單一出口，一次只寫一筆，狀態看得見 ---------- */
 function setSave(s){saveState=s;var el=$("save");el.dataset.s=s;
-  el.textContent=readOnly?"檢視模式":s==="synced"?"已從其他裝置更新":s==="offline"?"同步中斷，請重新開啟頁面":s==="saving"?"儲存中…":s==="error"?"儲存失敗，點我重試":s==="saved"?(store==="db"?"已儲存":"已存在這台裝置"):(store==="db"?"雲端同步":"僅存在這台裝置");}
+  el.textContent=readOnly?"檢視模式":s==="synced"?"已從其他裝置更新":s==="offline"?(store==="fb"?"離線中，連上網路後會自動上傳":"同步中斷，請重新開啟頁面"):s==="saving"?"儲存中…":s==="error"?"儲存失敗，點我重試":s==="saved"?(store==="db"||store==="fb"?"已同步":"已存在這台裝置"):(store==="db"||store==="fb"?"雲端同步":"僅存在這台裝置");}
 function save(){if(readOnly)return;dirty=true;setSave("saving");clearTimeout(saveTimer);saveTimer=setTimeout(flush,350)}
 function flush(){
   if(saving||!dirty||readOnly)return;
   saving=true;dirty=false;
   var p;
   try{
-    if(store==="db"){state.wid=uid();p=ref.set(clone(state))}
+    if(store==="fb"){p=fbWrite()}
+    else if(store==="db"){state.wid=uid();p=ref.set(clone(state))}
     else{localStorage.setItem(KEY,JSON.stringify(state));p=Promise.resolve()}
   }catch(e){p=Promise.reject(e)}
   p.then(function(){saving=false;if(dirty)flush();else setSave("saved")},
@@ -771,7 +775,8 @@ function renderSettings(){
   h+='<section class="card stack"><h2>點名紀錄 <span class="en">History</span></h2>'+(state.sessions.length?state.sessions.slice(0,12).map(function(r){
       return '<button class="res" style="width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;cursor:pointer" data-act="reEdit" data-id="'+r.id+'"><span>✎ '+esc(r.date)+(r.full?'　全團全到':r.parts&&r.parts.length?'　'+esc(r.parts.join("、"))+'全到':'')+(r.late&&Object.keys(r.late).length?'　遲到 '+Object.keys(r.late).length+' 人':'')+'</span><b>'+r.n+' / '+r.total+'</b></button>'}).join("")+(state.sessions.length>12?'<button class="btn sm" data-act="histOpen">看全部 '+state.sessions.length+' 筆</button>':'')+
       (last&&last.gain?'<div class="row"><button class="btn sm quiet" data-act="askUndo">撤銷最近一次點名（'+esc(last.date)+'）</button></div>':''):'<p class="muted small" style="margin:0">完成第一次點名後會出現在這裡。</p>')+'</section>';
-  h+='<section class="card stack"><h2>平板同步 <span class="en">Sync</span></h2><p class="small muted" style="margin:0">'+(store==="db"?'在平板或另一台裝置登入你的 Claude 帳號，或由你從分享選單邀請的老師登入他們自己的帳號，打開這個頁面，兩邊的點名、座位、積分會自動同步，通常幾秒內更新，最慢約半分鐘。同一時間請只在一台裝置上操作，兩台同時修改時，後儲存的會蓋掉先儲存的。':'目前資料只存在這台裝置，沒有連上雲端，無法同步到其他裝置。')+'</p></section>';
+  if(store==="fb"||(!window.claude&&fbReady()))h+='<section class="card stack"><h2>手機・平板同步 <span class="en">Sync</span></h2>'+(store==="fb"?'<p style="margin:0">同步代碼：<b class="num" style="font-size:1.15rem;letter-spacing:.04em;user-select:all">'+fmtCode(FB.code)+'</b></p><p class="small muted" style="margin:0">在其他手機或平板打開這個網址，第一次會要你輸入代碼，填上面這組就會同步。同一時間請只在一台裝置上修改，兩台同時改時，後存的會蓋掉先存的。代碼請只給要一起點名的老師。</p><div class="row"><button class="btn sm" data-act="copyCode">複製代碼</button><button class="btn sm quiet" data-act="askChangeCode">換一組代碼／停止同步</button></div>':'<p class="small muted" style="margin:0">目前資料只存在這台裝置。</p><div class="row"><button class="btn sm" data-act="doChangeCode">開始同步</button></div>')+'</section>';
+  else h+='<section class="card stack"><h2>平板同步 <span class="en">Sync</span></h2><p class="small muted" style="margin:0">'+(store==="db"?'在平板或另一台裝置登入你的 Claude 帳號，或由你從分享選單邀請的老師登入他們自己的帳號，打開這個頁面，兩邊的點名、座位、積分會自動同步，通常幾秒內更新，最慢約半分鐘。同一時間請只在一台裝置上操作，兩台同時修改時，後儲存的會蓋掉先儲存的。':'目前資料只存在這台裝置，沒有連上雲端，無法同步到其他裝置。')+'</p></section>';
   h+='<section class="card stack"><h2>備份 <span class="en">Backup</span></h2><p class="small muted" style="margin:0">按「產生備份」後複製文字存起來。要還原時把文字貼回來再按「還原」。</p><textarea id="backup" placeholder="備份文字會出現在這裡，或把備份貼在這裡"></textarea>'+
     '<div class="row"><button class="btn sm" data-act="mkBackup">產生備份並複製</button><button class="btn sm quiet" data-act="askRestore">還原</button><span class="small muted" id="backupMsg"></span></div></section>';
   $("main").innerHTML=h;
@@ -867,7 +872,7 @@ function reportModal(id){
     '<p class="small muted" id="repMsg" style="margin:0" aria-live="polite">請確認收件人是這位孩子的家長再傳送。</p>'+
     '<div class="row">'+(repView==="img"?'<button class="btn primary" data-act="saveCard" data-id="'+id+'" id="saveCardBtn" disabled>儲存圖片</button><button class="btn" data-act="copyCard" data-id="'+id+'" id="copyCardBtn" disabled>複製圖片</button>':'<button class="btn primary" data-act="copyReport" data-id="'+id+'">複製文字</button>')+''+(nx?'<button class="btn" data-act="report" data-id="'+nx.id+'">下一位：'+esc(nx.name)+'</button>':'')+'<button class="btn quiet" data-act="closeModal">關閉</button></div>');
   $("modal").querySelector(".dlg").classList.add("wide");
-  if(repView==="img"){cardBlob=null;var tok=++cardTok;drawCard(s).then(function(b){if(tok!==cardTok)return;cardBlob=b;var box=$("repImg");if(!box)return;var fr=new FileReader();fr.onload=function(){var bx=$("repImg");if(!bx||tok!==cardTok)return;bx.innerHTML="";var im=document.createElement("img");im.src=fr.result;im.alt=s.name+" 的家長報告圖片";bx.appendChild(im);["saveCardBtn","copyCardBtn"].forEach(function(k){var e=$(k);if(e)e.disabled=false});if(!dl){var sb=$("saveCardBtn");if(sb)sb.style.display="none";var mg=$("repMsg");if(mg)mg.textContent="手機：長按圖片選「儲存」或「分享」；電腦：在圖片上按右鍵另存，或按「複製圖片」。傳送前請確認收件人是這位孩子的家長。"}};fr.readAsDataURL(b)},function(){var box=$("repImg");if(box)box.innerHTML='<span class="muted">圖片產生失敗，請改用「文字」。</span>'})}
+  if(repView==="img"){cardBlob=null;var tok=++cardTok;drawCard(s).then(function(b){if(tok!==cardTok)return;cardBlob=b;var box=$("repImg");if(!box)return;var fr=new FileReader();fr.onload=function(){var bx=$("repImg");if(!bx||tok!==cardTok)return;bx.innerHTML="";var im=document.createElement("img");im.src=fr.result;im.alt=s.name+" 的家長報告圖片";bx.appendChild(im);["saveCardBtn","copyCardBtn"].forEach(function(k){var e=$(k);if(e)e.disabled=false});if(!dl&&window.claude){var sb=$("saveCardBtn");if(sb)sb.style.display="none";var mg=$("repMsg");if(mg)mg.textContent="手機：長按圖片選「儲存」或「分享」；電腦：在圖片上按右鍵另存，或按「複製圖片」。傳送前請確認收件人是這位孩子的家長。"}};fr.readAsDataURL(b)},function(){var box=$("repImg");if(box)box.innerHTML='<span class="muted">圖片產生失敗，請改用「文字」。</span>'})}
 }
 function render(){
   if(!state)return;
@@ -1054,6 +1059,10 @@ var acts={
   saveCard:function(el){
     var s=byId(el.dataset.id),msg=$("repMsg");if(!s||!cardBlob)return;
     var fn=(s.name+"_合唱團出席_"+today()+".png").replace(/[\\\/:*?"<>|]/g,"");
+    if(!dl&&!window.claude){
+      var file=null;try{file=new File([cardBlob],fn,{type:"image/png"})}catch(e){}
+      if(file&&navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:s.name+" 出席通知"}).then(function(){copied[s.id]=true;msg.textContent="已開啟分享。傳送前請確認收件人是這位孩子的家長。"},function(){msg.textContent="沒有分享。"});return}
+      var a=document.createElement("a"),u=URL.createObjectURL(cardBlob);a.href=u;a.download=fn;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(u);a.remove()},1500);copied[s.id]=true;msg.textContent="已下載圖片。傳給家長前請再確認收件人。";return}
     if(!dl){msg.textContent="這裡沒辦法直接存檔。請長按圖片儲存，或改用「複製圖片」。";return}
     dl.save({filename:fn,data:cardBlob}).then(function(){copied[s.id]=true;msg.textContent="已儲存圖片。傳給家長前請再確認收件人。"},function(e){msg.textContent=e&&e.code==="declined"?"沒有儲存。":e&&e.code==="host_unavailable"?"這個 App 沒辦法存檔，請長按圖片儲存，或用瀏覽器開啟。":"沒辦法存檔，請長按圖片儲存，或改用「複製圖片」。"});
   },
@@ -1111,6 +1120,9 @@ var acts={
     applySession(r,{},{},r.date,r.start);if(r.gain)state.students.forEach(function(s){var g=r.gain[s.id]||0;if(g){var b=s.points;s.points=Math.max(s.spent,s.points-g);if(s.points!==b)addLog(s.id,s.points-b,"刪除 "+r.date.slice(5).replace("-","/")+" 點名")}});state.sessions.splice(idx,1);
     state.students.forEach(function(s){var cur=0,best=0;state.sessions.slice().reverse().forEach(function(x){var m=x.marks&&x.marks[s.id];if(here(m)){cur++;if(cur>best)best=cur}else if(m==="a")cur=0});s.streak=cur;s.best=Math.max(best,cur)});
     save();RE=null;histModal()},
+  copyCode:function(){var t=fmtCode(FB.code);try{navigator.clipboard.writeText(t).then(function(){showModal('<h2>已複製代碼</h2><p style="margin:0">'+esc(t)+'</p><div class="row center"><button class="btn primary" data-act="closeModal">好</button></div>')},function(){})}catch(e){}},
+  askChangeCode:function(){confirmBox("換一組代碼或停止同步？","這台裝置會離開目前的同步，回到設定代碼的畫面。雲端上的資料不會被刪除，之後輸入原本的代碼還能連回來；請先把代碼記下來。","離開同步","doChangeCode")},
+  doChangeCode:function(){try{if(FB)FB.ref.off()}catch(e){}setCode("");location.reload()},
   askUndo:function(){confirmBox("撤銷最近一次點名？","這次點名加的分數會收回，點名表會回到完成前的樣子。已經轉過的扭蛋和怪獸等級不會收回。","撤銷","doUndo")},
   doUndo:function(){undoLast();tab="class";closeModal()},
   mkBackup:function(){
@@ -1262,9 +1274,73 @@ document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&modal)clo
 
 /* ---------- 啟動 ---------- */
 function start(){setSave("idle");render();try{var c=window.claude;if(c&&c.use)c.use("downloads").then(function(d){dl=d},function(){})}catch(e){}}
+/* ---------- Firebase 同步（GitHub 版） ---------- */
+var FB=null,SYNC_KEY="choir-sync-code";
+function fbReady(){return !!(window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.databaseURL&&window.firebase&&firebase.database)}
+function getCode(){try{return localStorage.getItem(SYNC_KEY)||""}catch(e){return ""}}
+function setCode(c){try{if(c)localStorage.setItem(SYNC_KEY,c);else localStorage.removeItem(SYNC_KEY)}catch(e){}}
+function cleanCode(c){return String(c||"").toLowerCase().replace(/[^a-z0-9]/g,"")}
+function newCode(){var a="abcdefghjkmnpqrstuvwxyz23456789",s="";var r=new Uint32Array(24);(window.crypto||window.msCrypto).getRandomValues(r);for(var i=0;i<24;i++)s+=a.charAt(r[i]%a.length);return s}
+function fmtCode(c){return c.replace(/(.{4})(?=.)/g,"$1-")}
+function syncSetup(msg){
+  $("tabs").innerHTML="";
+  $("main").innerHTML='<section class="card stack" style="max-width:560px;margin:0 auto"><h2>設定同步代碼 <span class="en">Sync code</span></h2>'+
+    '<p style="margin:0">同一組代碼的手機和平板會看到同一份點名資料。<b>第一台裝置</b>按「建立新的同步代碼」；<b>其他裝置</b>輸入第一台顯示的代碼。</p>'+
+    (msg?'<p class="small" style="margin:0;color:var(--accent)">'+esc(msg)+'</p>':'')+
+    '<button class="btn primary" id="scNew">建立新的同步代碼</button>'+
+    '<label class="f">輸入已有的代碼<input type="text" id="scIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx"></label>'+
+    '<button class="btn" id="scJoin">用這組代碼連線</button>'+
+    '<p class="small muted" style="margin:0">代碼就像鑰匙：知道代碼的人就能看到和修改學生的出缺席，請只給要一起點名的老師，不要貼在公開的地方。</p>'+
+    '<button class="btn sm quiet" id="scLocal">先不同步，只存在這台裝置</button></section>';
+  $("scNew").addEventListener("click",function(){setCode(newCode());boot()});
+  $("scJoin").addEventListener("click",function(){var c=cleanCode($("scIn").value);if(c.length<20){syncSetup("代碼不完整，請確認有 24 個英文和數字。");return}setCode(c);boot()});
+  $("scLocal").addEventListener("click",function(){setCode("local");boot()});
+}
+function bootFirebase(){
+  var code=getCode();
+  if(!code){syncSetup();return true}
+  if(code==="local")return false;
+  try{
+    if(!firebase.apps.length)firebase.initializeApp(window.FIREBASE_CONFIG);
+    var db=firebase.database(),r=db.ref("choir/"+code);
+    FB={code:code,ref:r};store="fb";
+    var slow=setTimeout(function(){if(!state)$("main").innerHTML='<div class="loading">正在連線到雲端…<br>如果一直停在這裡，請確認網路，或到 Firebase 檢查資料庫網址和規則。</div>'},8000);
+    var first=true;
+    r.on("value",function(snap){
+      var v=snap.val(),d=null;
+      try{d=v&&v.json?JSON.parse(v.json):null}catch(e){d=null}
+      if(first){
+        first=false;clearTimeout(slow);
+        if(d)state=normalize(d);
+        else{var raw=null;try{raw=localStorage.getItem(KEY)}catch(e){}state=raw?normalize(JSON.parse(raw)):defaultState();save()}
+        start();return;
+      }
+      if(!d||saving||dirty||spinning)return;
+      if(v.wid&&v.wid===state.wid)return;
+      endDrag();sel=null;state=normalize(d);setSave("synced");
+      if(!modal)render();else renderTabs();
+    },function(err){
+      clearTimeout(slow);
+      $("main").innerHTML='<div class="loading">雲端資料讀不到（'+esc(err&&err.code||"錯誤")+'）。<br>請確認 Firebase 的資料庫規則已經發布，網址也正確。<br><br><button class="btn" id="retryBoot">重新讀取</button> <button class="btn quiet" id="resetCode">換一組代碼</button></div>';
+      $("retryBoot").addEventListener("click",function(){location.reload()});
+      $("resetCode").addEventListener("click",function(){setCode("");location.reload()});
+    });
+    db.ref(".info/connected").on("value",function(s){if(state&&!s.val())setSave("offline");else if(state&&saveState==="offline")setSave("idle")});
+  }catch(e){
+    $("main").innerHTML='<div class="loading">Firebase 設定有誤，請檢查 firebase-config.js。<br>'+esc(e&&e.message||"")+'</div>';
+  }
+  return true;
+}
+function fbWrite(){
+  state.wid=uid();
+  var data=JSON.stringify(state);
+  try{localStorage.setItem(KEY,data)}catch(e){}
+  return FB.ref.set({json:data,wid:state.wid,at:firebase.database.ServerValue.TIMESTAMP});
+}
 function boot(){
   $("main").innerHTML='<div class="loading">讀取資料中… Loading</div>';
   var c=window.claude;
+  if((!c||typeof c.use!=="function")&&fbReady()&&bootFirebase())return;
   if(!c||typeof c.use!=="function"){
     try{var raw=localStorage.getItem(KEY);state=raw?normalize(JSON.parse(raw)):defaultState()}catch(e){state=defaultState()}
     store="local";start();return;
